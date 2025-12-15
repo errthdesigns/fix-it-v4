@@ -44,9 +44,31 @@ export default function Home() {
         throw new Error(errorBody.error || "Analysis request failed.");
       }
 
-      const data = await res.json();
-      setAnalysis(data);
-      setRawJson(JSON.stringify(data, null, 2));
+      const data: AnalysisResult = await res.json();
+
+      // Focus on a single primary technical device and only key controls.
+      const primary = data.objects?.[0];
+      if (primary) {
+        const filteredDetails =
+          primary.details?.filter((detail) =>
+            /power|volume|netflix/i.test(detail.label),
+          ) ?? [];
+
+        const simplified: AnalysisResult = {
+          objects: [
+            {
+              ...primary,
+              details: filteredDetails,
+            },
+          ],
+        };
+
+        setAnalysis(simplified);
+        setRawJson(JSON.stringify(simplified, null, 2));
+      } else {
+        setAnalysis(data);
+        setRawJson(JSON.stringify(data, null, 2));
+      }
     } catch (err: unknown) {
       const message =
         err instanceof Error ? err.message : "Unknown error occurred.";
@@ -70,170 +92,162 @@ export default function Home() {
     <main
       style={{
         minHeight: "100vh",
+        width: "100vw",
+        margin: 0,
+        padding: 0,
         display: "flex",
         flexDirection: "column",
-        alignItems: "center",
-        justifyContent: "flex-start",
-        padding: "2rem 1rem",
-        gap: "1.5rem",
-        fontFamily: "system-ui, -apple-system, BlinkMacSystemFont, sans-serif",
-        backgroundColor: "#05060a",
+        backgroundColor: "#050607",
         color: "#f5f5f5",
+        fontFamily: "system-ui, -apple-system, BlinkMacSystemFont, sans-serif",
       }}
     >
-      <h1 style={{ fontSize: "1.8rem", fontWeight: 600, marginBottom: "0.5rem" }}>
-        GPT-5.2 Vision Object Explainer
-      </h1>
-      <p
+      {/* Header overlay */}
+      <header
         style={{
-          maxWidth: 640,
-          textAlign: "center",
-          fontSize: "0.95rem",
-          color: "#d0d0d0",
+          position: "absolute",
+          top: 16,
+          left: 20,
+          zIndex: 20,
+          fontSize: "0.8rem",
+          letterSpacing: 2,
+          textTransform: "uppercase",
+          opacity: 0.9,
         }}
       >
-        Capture a frame from your webcam, send it to GPT-5.2 Vision, and see
-        detected objects and important sub-components highlighted with bounding
-        boxes.
-      </p>
+        GPT-5.2 Vision
+      </header>
 
       <section
         style={{
-          display: "flex",
-          flexDirection: "column",
-          alignItems: "center",
-          gap: "1rem",
+          position: "relative",
+          flex: 1,
           width: "100%",
-          maxWidth: 900,
+          overflow: "hidden",
+          display: "flex",
+          alignItems: "stretch",
+          justifyContent: "center",
         }}
       >
+        {/* Live camera feed / captured frame */}
         <div
           style={{
-            display: "flex",
-            flexDirection: "row",
-            flexWrap: "wrap",
-            justifyContent: "center",
-            gap: "1.5rem",
-            width: "100%",
+            position: "relative",
+            flex: 1,
+            maxWidth: "100%",
           }}
         >
-          <div
-            style={{
-              display: "flex",
-              flexDirection: "column",
-              alignItems: "center",
-              gap: "0.75rem",
-            }}
-          >
+          {!capturedImage ? (
             <Webcam
               audio={false}
               ref={webcamRef}
               screenshotFormat="image/jpeg"
+              screenshotQuality={0.6}
               style={{
-                width: 400,
-                maxWidth: "100%",
-                borderRadius: "8px",
-                border: "1px solid #333",
-                backgroundColor: "#111",
+                width: "100%",
+                height: "100vh",
+                objectFit: "cover",
+                backgroundColor: "#000",
               }}
               videoConstraints={{
-                width: 640,
-                height: 480,
+                width: 320,
+                height: 240,
                 facingMode: "environment",
               }}
             />
-            <button
-              onClick={handleCapture}
-              disabled={isAnalyzing}
-              style={{
-                padding: "0.6rem 1.5rem",
-                borderRadius: "999px",
-                border: "none",
-                cursor: "pointer",
-                background:
-                  "linear-gradient(135deg, #ff00ff 0%, #00ffff 50%, #ffea00 100%)",
-                color: "#000",
-                fontWeight: 600,
-                fontSize: "0.95rem",
-                opacity: isAnalyzing ? 0.7 : 1,
-              }}
-            >
-              {isAnalyzing ? "Analyzing..." : "Capture & Analyze Frame"}
-            </button>
-            {error && (
-              <p style={{ color: "#ff6b6b", fontSize: "0.85rem" }}>{error}</p>
-            )}
-          </div>
+          ) : (
+            <>
+              {/* Hidden image to measure natural width/height for normalization */}
+              <img
+                src={capturedImage}
+                alt="Captured for measurement"
+                style={{ display: "none" }}
+                onLoad={handleImageLoad}
+              />
+              <BoundingBoxes
+                imageSrc={capturedImage}
+                data={analysis}
+                imageWidth={imageSize.width}
+                imageHeight={imageSize.height}
+              />
+            </>
+          )}
 
-          <div
+          {/* Go / Capture button overlay */}
+          <button
+            onClick={handleCapture}
+            disabled={isAnalyzing}
             style={{
-              display: "flex",
-              flexDirection: "column",
-              alignItems: "center",
+              position: "absolute",
+              left: "50%",
+              bottom: 32,
+              transform: "translateX(-50%)",
+              padding: "0.7rem 1.8rem",
+              borderRadius: "999px",
+              border: "1px solid rgba(255,255,255,0.4)",
+              backgroundColor: "rgba(0,0,0,0.75)",
+              color: "#f5f5f5",
+              fontWeight: 500,
+              fontSize: "0.9rem",
+              letterSpacing: 1,
+              textTransform: "uppercase",
+              cursor: "pointer",
+              backdropFilter: "blur(10px)",
+              opacity: isAnalyzing ? 0.7 : 1,
             }}
           >
-            {capturedImage ? (
-              <>
-                {/* Hidden image to measure natural width/height for normalization */}
-                <img
-                  src={capturedImage}
-                  alt="Captured for measurement"
-                  style={{ display: "none" }}
-                  onLoad={handleImageLoad}
-                />
-                <BoundingBoxes
-                  imageSrc={capturedImage}
-                  data={analysis}
-                  imageWidth={imageSize.width}
-                  imageHeight={imageSize.height}
-                />
-              </>
-            ) : (
-              <p
-                style={{
-                  color: "#999",
-                  fontSize: "0.9rem",
-                  maxWidth: 320,
-                  textAlign: "center",
-                }}
-              >
-                Capture a frame to see the still image and GPT-5.2 bounding boxes
-                here.
-              </p>
-            )}
-          </div>
+            {isAnalyzing ? "Analyzing..." : "Go"}
+          </button>
+
+          {error && (
+            <p
+              style={{
+                position: "absolute",
+                left: 20,
+                bottom: 24,
+                fontSize: "0.8rem",
+                color: "#ff7b7b",
+              }}
+            >
+              {error}
+            </p>
+          )}
         </div>
       </section>
 
+      {/* Compact JSON debug bar */}
       <section
         style={{
           width: "100%",
-          maxWidth: 900,
-          marginTop: "1rem",
+          maxHeight: "180px",
+          backgroundColor: "rgba(0,0,0,0.9)",
+          borderTop: "1px solid #151515",
+          padding: "0.5rem 1rem",
+          boxSizing: "border-box",
         }}
       >
-        <h2
+        <div
           style={{
-            fontSize: "1.1rem",
-            fontWeight: 600,
-            marginBottom: "0.5rem",
+            fontSize: "0.7rem",
+            textTransform: "uppercase",
+            letterSpacing: 1.5,
+            marginBottom: "0.25rem",
+            opacity: 0.7,
           }}
         >
           Raw GPT-5.2 JSON
-        </h2>
+        </div>
         <pre
           style={{
             width: "100%",
-            maxHeight: "260px",
+            maxHeight: "140px",
             overflow: "auto",
-            padding: "0.75rem 1rem",
-            borderRadius: "8px",
-            backgroundColor: "#0b0c12",
-            border: "1px solid #222",
-            fontSize: "0.8rem",
+            margin: 0,
+            fontSize: "0.7rem",
             lineHeight: 1.4,
             whiteSpace: "pre-wrap",
             wordBreak: "break-word",
+            color: "#e0e0e0",
           }}
         >
           {rawJson || "// JSON output from GPT-5.2 will appear here after analysis."}

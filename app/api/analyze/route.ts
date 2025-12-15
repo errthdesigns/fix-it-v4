@@ -7,8 +7,20 @@ const client = new OpenAI({
 
 const SYSTEM_PROMPT = `
 You are a vision model that performs object grounding and component detection.
-Identify all major objects in the image.
-If an object contains important subcomponents (for example buttons on a remote control), identify them as well.
+
+Only recognize modern consumer tech devices such as remote controls, TVs, monitors, laptops, desktop computers, tablets, smartphones, and game controllers.
+If no such device is clearly visible, return an empty "objects" array.
+
+Focus on a single primary device and detect exactly one bounding box for the full device.
+
+If the device is a remote control, only identify these important subcomponents:
+- power button
+- Netflix button
+- volume up button
+- volume down button
+
+Ignore all other buttons and details on the remote.
+
 Return ONLY a JSON object with this structure:
 {
   "objects": [
@@ -34,7 +46,8 @@ async function callModel(imageBase64: string, strictRetry = false) {
     ? "Your previous response was not valid JSON. Respond again with STRICT JSON only that conforms exactly to the specified schema."
     : "Analyze this image and respond with STRICT JSON only that conforms exactly to the specified schema.";
 
-  const response = await client.responses.create({
+  // Cast to any to stay resilient to SDK type changes while keeping runtime behavior correct.
+  const response: any = await client.responses.create({
     model: "gpt-5.2",
     input: [
       {
@@ -55,35 +68,22 @@ async function callModel(imageBase64: string, strictRetry = false) {
           },
           {
             type: "input_image",
-            image_url: {
-              url: `data:image/jpeg;base64,${imageBase64}`,
-            },
+            // The current SDK expects image_url to be a string data URL.
+            image_url: `data:image/jpeg;base64,${imageBase64}`,
           },
         ],
-      },
+      } as any,
     ],
-    response_format: {
-      type: "json_object",
-    },
-  });
+  } as any);
 
-  const firstOutput = response.output[0];
-  const firstContent = firstOutput?.content[0];
+  const firstOutput = (response.output?.[0] ?? {}) as any;
+  const firstContent = (firstOutput.content?.[0] ?? {}) as any;
 
   if (!firstContent) {
     throw new Error("No content returned from model.");
   }
 
-  // The SDK represents json_object output as a JSON value on the content item.
-  // Fallback to text and parse if necessary.
-  // @ts-expect-any - tolerate different shapes as the SDK evolves.
-  const anyContent: any = firstContent as any;
-
-  if (anyContent.type === "output_json" && anyContent.json) {
-    return anyContent.json;
-  }
-
-  const text = anyContent.text ?? JSON.stringify(anyContent.json ?? {});
+  const text = typeof firstContent.text === "string" ? firstContent.text : "";
 
   try {
     return JSON.parse(text);
